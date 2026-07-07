@@ -1,0 +1,372 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+}
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+model Role {
+  id          String @id @default(uuid()) @db.Uuid
+  name        String @unique @db.VarChar(50)
+  description String @db.VarChar(255)
+
+  users UserRole[]
+
+  @@map("roles")
+}
+
+model User {
+  id           String @id @default(uuid()) @db.Uuid
+
+  email        String @unique @db.VarChar(255)
+  passwordHash String @map("password_hash") @db.VarChar(255)
+
+  fullName     String @map("full_name") @db.VarChar(255)
+  bio          String? @db.Text
+
+  gender       Gender?
+  birthday     DateTime? @db.Date
+
+  status       UserStatus @default(ACTIVE)
+
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  deletedAt    DateTime? @map("deleted_at")
+
+  roles UserRole[]
+
+  refreshTokens RefreshToken[]
+
+  addresses Address[]
+
+  cart Cart?
+
+  orders Order[]
+
+  assignedRoles UserRole[] @relation("AssignedBy")
+
+  @@index([status])
+
+  @@map("users")
+}
+
+model UserRole {
+  userId String @map("user_id") @db.Uuid
+  roleId String @map("role_id") @db.Uuid
+
+  assignedAt DateTime @default(now()) @map("assigned_at")
+
+  assignedByUserId String? @map("assigned_by_user_id") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  assignedBy User? @relation("AssignedBy", fields: [assignedByUserId], references: [id], onDelete: SetNull)
+
+  @@id([userId, roleId])
+
+  @@map("user_roles")
+}
+
+model RefreshToken {
+  id String @id @default(uuid()) @db.Uuid
+
+  tokenHash String @unique @map("token_hash") @db.VarChar(255)
+
+  expiresAt DateTime @map("expires_at")
+
+  revokedAt DateTime? @map("revoked_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  userId String @map("user_id") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  replacedByTokenId String? @unique @map("replaced_by_token_id") @db.Uuid
+
+  replacedBy RefreshToken? @relation("RefreshTokenRotation", fields: [replacedByTokenId], references: [id])
+
+  previousToken RefreshToken? @relation("RefreshTokenRotation")
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@index([revokedAt])
+
+  @@map("refresh_tokens")
+}
+
+model Address {
+  id String @id @default(uuid()) @db.Uuid
+
+  receiverName String @map("receiver_name") @db.VarChar(255)
+
+  phone String @db.VarChar(20)
+
+  province String @db.VarChar(100)
+
+  district String @db.VarChar(100)
+
+  ward String @db.VarChar(100)
+
+  street String @db.VarChar(255)
+
+  isDefault Boolean @default(false) @map("is_default")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  userId String @map("user_id") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  orders Order[]
+
+  @@index([userId])
+  @@index([userId, isDefault])
+
+  @@map("addresses")
+}
+
+model Category {
+  id          String   @id @default(uuid()) @db.Uuid
+
+  name        String   @db.VarChar(255)
+  slug        String   @unique @db.VarChar(255)
+  description String?  @db.Text
+
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  parentCategoryId String? @map("parent_category_id") @db.Uuid
+
+  parentCategory Category? @relation("CategoryHierarchy", fields: [parentCategoryId], references: [id], onDelete: Restrict)
+
+  subCategories Category[] @relation("CategoryHierarchy")
+
+  products Product[]
+
+  @@index([parentCategoryId])
+  @@index([slug])
+
+  @@map("categories")
+}
+
+model Product {
+  id String @id @default(uuid()) @db.Uuid
+
+  name String @db.VarChar(255)
+
+  slug String @unique @db.VarChar(255)
+
+  description String? @db.Text
+
+  status ProductStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  deletedAt DateTime? @map("deleted_at")
+
+  categoryId String @map("category_id") @db.Uuid
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  variants ProductVariant[]
+
+  @@index([categoryId])
+
+  @@index([status])
+
+  @@map("products")
+}
+
+model ProductVariant {
+  id String @id @default(uuid()) @db.Uuid
+
+  sku String @unique @db.VarChar(100)
+
+  name String @db.VarChar(255)
+
+  price Decimal @db.Decimal(12, 2)
+
+  stock Int
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  productId String @map("product_id") @db.Uuid
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  images ProductImage[]
+
+  cartItems CartItem[]
+
+  orderItems OrderItem[]
+
+  @@index([productId])
+
+  @@map("product_variants")
+}
+
+model ProductImage {
+  id String @id @default(uuid()) @db.Uuid
+
+  imageUrl String @map("image_url") @db.Text
+
+  sortOrder Int @default(0) @map("sort_order")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  productVariantId String @map("product_variant_id") @db.Uuid
+
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+
+  @@index([productVariantId])
+  @@unique([productVariantId, sortOrder])
+
+  @@map("product_images")
+}
+
+model Cart {
+  id String @id @default(uuid()) @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  userId String @unique @map("user_id") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  items CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  id String @id @default(uuid()) @db.Uuid
+
+  quantity Int
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  cartId String @map("cart_id") @db.Uuid
+
+  cart Cart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+
+  productVariantId String @map("product_variant_id") @db.Uuid
+
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
+
+  @@unique([cartId, productVariantId])
+
+  @@index([cartId])
+
+  @@index([productVariantId])
+
+  @@map("cart_items")
+}
+
+model Order {
+  id String @id @default(uuid()) @db.Uuid
+
+  receiverName String @map("receiver_name") @db.VarChar(255)
+
+  phone String @db.VarChar(20)
+
+  province String @db.VarChar(100)
+
+  district String @db.VarChar(100)
+
+  ward String @db.VarChar(100)
+
+  street String @db.VarChar(255)
+
+  totalAmount Decimal @map("total_amount") @db.Decimal(12, 2)
+
+  status OrderStatus @default(PENDING)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  userId String @map("user_id") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  addressId String? @map("address_id") @db.Uuid
+
+  address Address? @relation(fields: [addressId], references: [id], onDelete: SetNull)
+
+  items OrderItem[]
+
+  @@index([userId])
+
+  @@index([status])
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id String @id @default(uuid()) @db.Uuid
+
+  productName String @map("product_name") @db.VarChar(255)
+
+  variantName String @map("variant_name") @db.VarChar(255)
+
+  sku String @db.VarChar(100)
+
+  unitPrice Decimal @map("unit_price") @db.Decimal(12, 2)
+
+  quantity Int
+
+  subtotal Decimal @db.Decimal(12, 2)
+
+  orderId String @map("order_id") @db.Uuid
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  productVariantId String? @map("product_variant_id") @db.Uuid
+
+  productVariant ProductVariant? @relation(fields: [productVariantId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+
+  @@index([productVariantId])
+
+  @@map("order_items")
+}
+
