@@ -1,0 +1,251 @@
+import {
+  Injectable,
+  ConflictException,
+  UnauthorizedException,
+  ForbiddenException,
+  BadRequestException,
+} from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { RegisterDto } from './dto/register.dto';
+import { LoginDto } from './dto/login.dto';
+import { Gender } from '@prisma/client';
+import { JwtService } from '@nestjs/jwt';
+import * as bcrypt from 'bcryptjs';
+import * as crypto from 'crypto';
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwtService: JwtService,
+  ) { }
+
+  // Mã hóa một chuỗi sử dụng SHA-256 (hàm băm đơn trị để tìm kiếm trong DB qua chỉ mục @unique)
+  private hashToken(token: string): string {
+    return crypto.createHash('sha256').update(token).digest('hex');
+  }
+
+  async register(dto: RegisterDto) {
+    // 1. Kiểm tra Email đã tồn tại chưa
+    const existingUser = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+    });
+
+    if (existingUser) {
+      throw new ConflictException('Email đã được đăng ký sử dụng');
+    }
+
+    // 2. Kiểm tra xác nhận mật khẩu trước khi băm mật khẩu để tối ưu hiệu năng
+    if (dto.password !== dto.confirmPassword) {
+      throw new BadRequestException('Xác nhận mật khẩu không khớp');
+    }
+
+    // 3. Hash mật khẩu bằng bcryptjs
+    const hashedPassword = await bcrypt.hash(dto.password, 10);
+
+    const user = await this.prisma.user.create({
+      data: {
+        email: dto.email,
+        passwordHash: hashedPassword,
+        fullName: dto.name,
+        gender: dto.gender as Gender,
+        birthday: dto.birthday,
+        roles: {
+          create: {
+            role: {
+              connect: { name: 'USER' },
+            },
+          },
+        },
+      },
+      include: {
+        roles: {
+          include: {
+            role: true,
+          },
+        },
+      },
+    });
+
+    // 4. Loại bỏ trường passwordHash trước khi trả về
+    const { passwordHash, ...result } = user;
+    return result;
+  }
+
+  async login(dto: LoginDto) {
+    // 1. Tìm người dùng theo Email kèm vai trò (Roles)
+    const user = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+      include: {
+        roles: {
+          include: {
+            role: true,
+          },
+        },
+      },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
+    }
+
+    if (user.status === 'BLOCKED') {
+      throw new UnauthorizedException('Tài khoản đã bị khóa');
+    }
+
+    // 2. Xác thực mật khẩu
+    const isPasswordValid = await bcrypt.compare(dto.password, user.passwordHash);
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
+    }
+
+    // 3. Tạo cặp Tokens (Access Token và Refresh Token)
+    const roleNames = user.roles.map((ur) => ur.role.name);
+    const tokens = await this.generateTokens(user.id, user.email, roleNames);
+
+    // 4. Lưu Refresh Token mới vào database
+    await this.saveRefreshToken(user.id, tokens.refreshToken);
+
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        roles: roleNames,
+      },
+      ...tokens,
+    };
+  }
+
+  // Luồng gia hạn token và xoay vòng Refresh Token (Token Rotation) cực kỳ bảo mật
+  async refreshTokens(refreshToken: string) {
+    try {
+      // 1. Xác thực tính hợp lệ của token
+      const payload = await this.jwtService.verifyAsync(refreshToken, {
+        secret: process.env.JWT_REFRESH_SECRET || 'super-secret-refresh-key',
+      });
+
+      const tokenHash = this.hashToken(refreshToken);
+
+      // 2. Tìm kiếm refresh token trong cơ sở dữ liệu
+      const storedToken = await this.prisma.refreshToken.findUnique({
+        where: { tokenHash },
+        include: {
+          user: {
+            include: {
+              roles: {
+                include: {
+                  role: true,
+                },
+              },
+            },
+          },
+        },
+      });
+
+      // 3. Phát hiện Tấn công Phát lại (Token Reuse / Replay Attack)
+      // Nếu token hợp lệ về mặt chữ ký nhưng không tồn tại trong DB, hoặc đã bị thu hồi/xoay vòng
+      if (!storedToken || storedToken.revokedAt || storedToken.replacedByTokenId) {
+        // Thu hồi toàn bộ token hoạt động của user này để bảo vệ tài khoản khỏi kẻ tấn công
+        if (payload.sub) {
+          await this.prisma.refreshToken.updateMany({
+            where: { userId: payload.sub },
+            data: { revokedAt: new Date() },
+          });
+        }
+        throw new ForbiddenException('Phát hiện token đã được sử dụng. Vui lòng đăng nhập lại.');
+      }
+
+      // 4. Kiểm tra hết hạn của bản ghi trong DB
+      if (new Date() > storedToken.expiresAt) {
+        throw new UnauthorizedException('Refresh token đã hết hạn');
+      }
+
+      // 5. Tạo cặp token mới
+      const roleNames = storedToken.user.roles.map((ur) => ur.role.name);
+      const tokens = await this.generateTokens(storedToken.userId, storedToken.user.email, roleNames);
+
+      // 6. Xoay vòng token: tạo bản ghi token mới và đánh dấu token cũ đã được thay thế
+      const expiresAt = new Date();
+      expiresAt.setDate(expiresAt.getDate() + 7); // Hết hạn sau 7 ngày
+
+      await this.prisma.$transaction(async (tx) => {
+        // Tạo token mới trước
+        const newToken = await tx.refreshToken.create({
+          data: {
+            userId: storedToken.userId,
+            tokenHash: this.hashToken(tokens.refreshToken),
+            expiresAt,
+          },
+        });
+
+        // Cập nhật token cũ liên kết sang token mới
+        await tx.refreshToken.update({
+          where: { id: storedToken.id },
+          data: {
+            replacedByTokenId: newToken.id,
+            revokedAt: new Date(),
+          },
+        });
+      });
+
+      return tokens;
+    } catch (error) {
+      if (error instanceof ForbiddenException || error instanceof UnauthorizedException) {
+        throw error;
+      }
+      throw new UnauthorizedException('Refresh token không hợp lệ hoặc đã hết hạn');
+    }
+  }
+
+  // Thu hồi token (đăng xuất)
+  async logout(refreshToken: string) {
+    const tokenHash = this.hashToken(refreshToken);
+    try {
+      await this.prisma.refreshToken.update({
+        where: { tokenHash },
+        data: { revokedAt: new Date() },
+      });
+      return { success: true, message: 'Đăng xuất thành công' };
+    } catch (e) {
+      // Bỏ qua lỗi nếu token không tồn tại
+      return { success: true };
+    }
+  }
+
+  // Helper sinh các JWT Tokens
+  private async generateTokens(userId: string, email: string, roles: string[]) {
+    const payload = { sub: userId, email, roles };
+
+    const [accessToken, refreshToken] = await Promise.all([
+      this.jwtService.signAsync(payload, {
+        secret: process.env.JWT_SECRET || 'super-secret-jwt-key',
+        expiresIn: (process.env.JWT_EXPIRES_IN || '15m') as any,
+      }),
+      this.jwtService.signAsync(payload, {
+        secret: process.env.JWT_REFRESH_SECRET || 'super-secret-refresh-key',
+        expiresIn: (process.env.JWT_REFRESH_EXPIRES_IN || '7d') as any,
+      }),
+    ]);
+
+    return {
+      accessToken,
+      refreshToken,
+    };
+  }
+
+  // Helper lưu Refresh Token vào Database
+  private async saveRefreshToken(userId: string, refreshToken: string) {
+    const expiresAt = new Date();
+    expiresAt.setDate(expiresAt.getDate() + 7); // Hết hạn sau 7 ngày
+
+    await this.prisma.refreshToken.create({
+      data: {
+        userId,
+        tokenHash: this.hashToken(refreshToken),
+        expiresAt,
+      },
+    });
+  }
+}
+
