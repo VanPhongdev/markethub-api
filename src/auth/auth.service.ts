@@ -10,6 +10,7 @@ import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { Gender } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 
@@ -18,6 +19,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
   ) { }
 
   // Mã hóa một chuỗi sử dụng SHA-256 (hàm băm đơn trị để tìm kiếm trong DB qua chỉ mục @unique)
@@ -32,7 +34,7 @@ export class AuthService {
     });
 
     if (existingUser) {
-      throw new ConflictException('Email đã được đăng ký sử dụng');
+      throw new ConflictException('Email đã tồn tại');
     }
 
     // 2. Kiểm tra xác nhận mật khẩu trước khi băm mật khẩu để tối ưu hiệu năng
@@ -53,7 +55,7 @@ export class AuthService {
         roles: {
           create: {
             role: {
-              connect: { name: 'USER' },
+              connect: { name: 'CUSTOMER' },
             },
           },
         },
@@ -122,7 +124,7 @@ export class AuthService {
     try {
       // 1. Xác thực tính hợp lệ của token
       const payload = await this.jwtService.verifyAsync(refreshToken, {
-        secret: process.env.JWT_REFRESH_SECRET || 'super-secret-refresh-key',
+        secret: this.configService.get<string>('JWT_REFRESH_SECRET'),
       });
 
       const tokenHash = this.hashToken(refreshToken);
@@ -219,12 +221,12 @@ export class AuthService {
 
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(payload, {
-        secret: process.env.JWT_SECRET || 'super-secret-jwt-key',
-        expiresIn: (process.env.JWT_EXPIRES_IN || '15m') as any,
+        secret: this.configService.get<string>('JWT_SECRET'),
+        expiresIn: this.configService.get<string>('JWT_EXPIRES_IN') as any,
       }),
       this.jwtService.signAsync(payload, {
-        secret: process.env.JWT_REFRESH_SECRET || 'super-secret-refresh-key',
-        expiresIn: (process.env.JWT_REFRESH_EXPIRES_IN || '7d') as any,
+        secret: this.configService.get<string>('JWT_REFRESH_SECRET'),
+        expiresIn: this.configService.get<string>('JWT_REFRESH_EXPIRES_IN') as any,
       }),
     ]);
 

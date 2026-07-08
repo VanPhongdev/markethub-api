@@ -6,15 +6,19 @@ async function main() {
   const roles = [
     {
       name: 'ADMIN',
-      description: 'Administrator role with full permissions',
+      description: 'Quản trị viên với toàn quyền quản lý',
     },
     {
-      name: 'USER',
-      description: 'Standard user role with default permissions',
+      name: 'CUSTOMER',
+      description: 'Khách hàng',
+    },
+    {
+      name: 'SELLER',
+      description: 'Người bán hàng',
     },
   ];
 
-  console.log('Start seeding default roles...');
+  console.log('Bắt đầu khởi tạo roles...');
 
   for (const role of roles) {
     const upsertedRole = await prisma.role.upsert({
@@ -25,10 +29,10 @@ async function main() {
         description: role.description,
       },
     });
-    console.log(`Upserted role: ${upsertedRole.name}`);
+    console.log(`Khởi tạo roles: ${upsertedRole.name}`);
   }
 
-  console.log('Seeding finished.');
+  console.log('Kết thúc khởi tạo roles');
 }
 
 main()
