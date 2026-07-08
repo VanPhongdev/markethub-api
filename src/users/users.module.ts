@@ -8,5 +8,5 @@ import { AdminUsersController } from './admin-users.controller';
   providers: [UsersService],
   exports: [UsersService],
 })
-export class UsersModule {}
+export class UsersModule { }
 

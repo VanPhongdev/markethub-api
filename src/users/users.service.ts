@@ -1,4 +1,8 @@
-import { Injectable, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -23,9 +27,8 @@ export class UsersService {
     const hashedPassword = await bcrypt.hash(dto.password, 10);
 
     // 3. Chuẩn bị danh sách vai trò (mặc định là CUSTOMER nếu không truyền)
-    const rolesToConnect = dto.roleNames && dto.roleNames.length > 0
-      ? dto.roleNames
-      : ['CUSTOMER'];
+    const rolesToConnect =
+      dto.roleNames && dto.roleNames.length > 0 ? dto.roleNames : ['CUSTOMER'];
 
     // 4. Tạo tài khoản
     const user = await this.prisma.user.create({
@@ -37,21 +40,22 @@ export class UsersService {
         gender: dto.gender,
         birthday: dto.birthday ? new Date(dto.birthday) : null,
         status: dto.status || 'ACTIVE',
+        isEmailVerified: true,
         roles: {
-          create: rolesToConnect.map(roleName => ({
+          create: rolesToConnect.map((roleName) => ({
             role: {
-              connect: { name: roleName }
-            }
-          }))
-        }
+              connect: { name: roleName },
+            },
+          })),
+        },
       },
       include: {
         roles: {
           include: {
-            role: true
-          }
-        }
-      }
+            role: true,
+          },
+        },
+      },
     });
 
     // 5. Loại bỏ mật khẩu trước khi trả về
@@ -65,13 +69,13 @@ export class UsersService {
       include: {
         roles: {
           include: {
-            role: true
-          }
-        }
-      }
+            role: true,
+          },
+        },
+      },
     });
 
-    return users.map(user => {
+    return users.map((user) => {
       return new UserEntity(user);
     });
   }
@@ -82,10 +86,10 @@ export class UsersService {
       include: {
         roles: {
           include: {
-            role: true
-          }
-        }
-      }
+            role: true,
+          },
+        },
+      },
     });
 
     if (!user) {
@@ -101,9 +105,9 @@ export class UsersService {
       select: {
         id: true,
         fullName: true,
-        bio: true
-      }
-    })
+        bio: true,
+      },
+    });
 
     if (!user) {
       throw new NotFoundException(`Không tìm thấy người dùng`);
@@ -115,7 +119,7 @@ export class UsersService {
   async update(id: string, dto: UpdateUserDto) {
     // 1. Kiểm tra sự tồn tại của User
     const user = await this.prisma.user.findFirst({
-      where: { id, deletedAt: null }
+      where: { id, deletedAt: null },
     });
 
     if (!user) {
@@ -125,7 +129,7 @@ export class UsersService {
     // 2. Nếu cập nhật email, kiểm tra trùng lặp
     if (dto.email && dto.email !== user.email) {
       const existingUser = await this.prisma.user.findUnique({
-        where: { email: dto.email }
+        where: { email: dto.email },
       });
       if (existingUser) {
         throw new ConflictException('Email đã được sử dụng bởi tài khoản khác');
@@ -152,20 +156,20 @@ export class UsersService {
       // Thực hiện xóa các quyền cũ và tạo các quyền mới trong transaction
       await this.prisma.$transaction(async (tx) => {
         await tx.userRole.deleteMany({
-          where: { userId: id }
+          where: { userId: id },
         });
 
         await tx.user.update({
           where: { id },
           data: {
             roles: {
-              create: roleNames.map(roleName => ({
+              create: roleNames.map((roleName) => ({
                 role: {
-                  connect: { name: roleName }
-                }
-              }))
-            }
-          }
+                  connect: { name: roleName },
+                },
+              })),
+            },
+          },
         });
       });
     }
@@ -177,10 +181,10 @@ export class UsersService {
       include: {
         roles: {
           include: {
-            role: true
-          }
-        }
-      }
+            role: true,
+          },
+        },
+      },
     });
 
     return new UserEntity(updatedUser);
@@ -189,7 +193,7 @@ export class UsersService {
   async remove(id: string) {
     // Kiểm tra sự tồn tại trước khi xóa
     const user = await this.prisma.user.findFirst({
-      where: { id, deletedAt: null }
+      where: { id, deletedAt: null },
     });
 
     if (!user) {
@@ -201,11 +205,10 @@ export class UsersService {
       where: { id },
       data: {
         deletedAt: new Date(),
-        status: 'BLOCKED'
-      }
+        status: 'BLOCKED',
+      },
     });
 
     return { success: true, message: `Đã xóa thành công người dùng` };
   }
 }
-
