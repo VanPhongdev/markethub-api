@@ -9,11 +9,11 @@ export class OtpService {
   constructor(
     private readonly redisService: RedisService,
     private readonly mailService: MailService,
-  ) {}
+  ) { }
 
   // Helper sinh mã OTP ngẫu nhiên 6 chữ số
   private generateOtp(): string {
-    return Math.floor(100000 + Math.random() * 900000).toString();
+    return crypto.randomInt(100000, 1000000).toString();
   }
 
   // Mã hóa một chuỗi sử dụng SHA-256
@@ -80,6 +80,9 @@ export class OtpService {
     // 3. So khớp OTP
     if (storedOtpHash !== inputOtpHash) {
       const newAttempts = await this.redisService.incr(attemptsKey);
+      if (newAttempts === 1) {
+        await this.redisService.expire(attemptsKey, 300); // Đặt hạn 5 phút cho lần nhập sai đầu tiên
+      }
       if (newAttempts >= 5) {
         await this.redisService.del(otpKey);
         await this.redisService.del(attemptsKey);

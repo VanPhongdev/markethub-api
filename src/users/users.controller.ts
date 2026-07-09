@@ -9,7 +9,7 @@ import {
   Delete,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
-import { UpdateUserDto } from './dto/update-user.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
 @Controller('users')
@@ -28,8 +28,8 @@ export class UsersController {
   }
 
   @Patch('me')
-  updateMe(@Req() req, @Body() updateUserDto: UpdateUserDto) {
-    return this.usersService.update(req.user.sub, updateUserDto);
+  updateMe(@Req() req, @Body() updateProfileDto: UpdateProfileDto) {
+    return this.usersService.update(req.user.sub, updateProfileDto);
   }
 
   @Delete('me')

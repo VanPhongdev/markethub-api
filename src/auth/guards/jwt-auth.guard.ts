@@ -7,12 +7,14 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
+import { PrismaService } from '../../prisma/prisma.service';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
     private jwtService: JwtService,
     private configService: ConfigService,
+    private prisma: PrismaService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -30,9 +32,27 @@ export class JwtAuthGuard implements CanActivate {
         secret: this.configService.get<string>('JWT_SECRET'),
       });
 
+      // Kiểm tra trạng thái tài khoản trong Database
+      const user = await this.prisma.user.findFirst({
+        where: {
+          id: payload.sub,
+          status: 'ACTIVE',
+          deletedAt: null,
+        },
+      });
+
+      if (!user) {
+        throw new UnauthorizedException(
+          'Tài khoản đã bị khóa hoặc không còn tồn tại trên hệ thống',
+        );
+      }
+
       // Gán payload (userId, email, roles) vào request['user'] để sử dụng ở các controller khác
       request['user'] = payload;
-    } catch {
+    } catch (e) {
+      if (e instanceof UnauthorizedException) {
+        throw e;
+      }
       throw new UnauthorizedException(
         'Phiên đăng nhập đã hết hạn hoặc không hợp lệ',
       );

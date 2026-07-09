@@ -14,7 +14,7 @@ export class RegisterDto {
   @IsString()
   @IsNotEmpty({ message: 'Họ và tên không được để trống' })
   @MinLength(3, { message: 'Họ và tên ít nhất 3 ký tự' })
-  @Matches(/^[A-Za-zÀ-ỹ\s]+$/, {
+  @Matches(/^[\p{L}\s]+$/u, {
     message: 'Họ và tên không được chứa ký tự đặc biệt',
   })
   name: string;

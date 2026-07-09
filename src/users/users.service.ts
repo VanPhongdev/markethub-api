@@ -12,7 +12,7 @@ import { Prisma } from '@prisma/client';
 
 @Injectable()
 export class UsersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService) { }
 
   async create(dto: CreateUserDto) {
     // 1. Kiểm tra xem Email đã tồn tại chưa
@@ -151,11 +151,10 @@ export class UsersService {
       updateData.passwordHash = await bcrypt.hash(dto.password, 10);
     }
 
-    // 4. Nếu có cập nhật vai trò (roles) thì cập nhật bảng liên kết
-    const roleNames = dto.roleNames;
-    if (roleNames && roleNames.length > 0) {
-      // Thực hiện xóa các quyền cũ và tạo các quyền mới trong transaction
-      await this.prisma.$transaction(async (tx) => {
+    // 4. Thực hiện toàn bộ cập nhật trong một Transaction
+    return this.prisma.$transaction(async (tx) => {
+      const roleNames = dto.roleNames;
+      if (roleNames && roleNames.length > 0) {
         await tx.userRole.deleteMany({
           where: { userId: id },
         });
@@ -172,23 +171,23 @@ export class UsersService {
             },
           },
         });
-      });
-    }
+      }
 
-    // 5. Cập nhật thông tin cơ bản
-    const updatedUser = await this.prisma.user.update({
-      where: { id },
-      data: updateData,
-      include: {
-        roles: {
-          include: {
-            role: true,
+      // 5. Cập nhật thông tin trong transaction
+      const updatedUser = await tx.user.update({
+        where: { id },
+        data: updateData,
+        include: {
+          roles: {
+            include: {
+              role: true,
+            },
           },
         },
-      },
-    });
+      });
 
-    return new UserEntity(updatedUser);
+      return new UserEntity(updatedUser);
+    });
   }
 
   async remove(id: string) {
@@ -201,12 +200,13 @@ export class UsersService {
       throw new NotFoundException(`Không tìm thấy người dùng`);
     }
 
-    // Thực hiện xóa mềm (Soft Delete)
+    // Thực hiện xóa mềm (Soft Delete) và giải phóng email duy nhất
     await this.prisma.user.update({
       where: { id },
       data: {
         deletedAt: new Date(),
         status: 'BLOCKED',
+        email: `${user.email}_deleted_${Date.now()}`,
       },
     });
 

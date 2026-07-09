@@ -19,6 +19,7 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import { UserEntity } from 'src/users/entities/user.entity';
+import { RedisService } from '../redis/redis.service';
 
 @Injectable()
 export class AuthService {
@@ -27,7 +28,8 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly otpService: OtpService,
-  ) {}
+    private readonly redisService: RedisService,
+  ) { }
 
   // Mã hóa một chuỗi sử dụng SHA-256 (hàm băm đơn trị để tìm kiếm trong DB qua chỉ mục @unique)
   private hashToken(token: string): string {
@@ -152,6 +154,17 @@ export class AuthService {
 
       const tokenHash = this.hashToken(refreshToken);
 
+      // 1b. Kiểm tra xem token này có vừa được xoay vòng gần đây không (tránh race condition khi client gọi song song)
+      const cachedTokensStr = await this.redisService.get(
+        `rotated-token:${tokenHash}`,
+      );
+      if (cachedTokensStr) {
+        return JSON.parse(cachedTokensStr) as {
+          accessToken: string;
+          refreshToken: string;
+        };
+      }
+
       // 2. Tìm kiếm refresh token trong cơ sở dữ liệu
       const storedToken = await this.prisma.refreshToken.findUnique({
         where: { tokenHash },
@@ -184,6 +197,21 @@ export class AuthService {
         }
         throw new ForbiddenException(
           'Phát hiện token đã được sử dụng. Vui lòng đăng nhập lại.',
+        );
+      }
+
+      // Kiểm tra trạng thái hoạt động của tài khoản
+      if (
+        storedToken.user.status !== 'ACTIVE' ||
+        storedToken.user.deletedAt !== null
+      ) {
+        // Thu hồi toàn bộ token của tài khoản này
+        await this.prisma.refreshToken.updateMany({
+          where: { userId: storedToken.userId },
+          data: { revokedAt: new Date() },
+        });
+        throw new UnauthorizedException(
+          'Tài khoản của bạn đã bị khóa hoặc không còn tồn tại trên hệ thống.',
         );
       }
 
@@ -224,6 +252,13 @@ export class AuthService {
         });
       });
 
+      // Lưu trữ cặp token mới vào Redis với TTL 15s để xử lý các request trùng lặp song song
+      await this.redisService.set(
+        `rotated-token:${tokenHash}`,
+        JSON.stringify(tokens),
+        15,
+      );
+
       return tokens;
     } catch (error) {
       if (
@@ -232,9 +267,20 @@ export class AuthService {
       ) {
         throw error;
       }
-      throw new UnauthorizedException(
-        'Refresh token không hợp lệ hoặc đã hết hạn',
-      );
+
+      // Chỉ bắt các lỗi cụ thể về xác thực JWT của jsonwebtoken
+      if (
+        error.name === 'JsonWebTokenError' ||
+        error.name === 'TokenExpiredError' ||
+        error.name === 'NotBeforeError'
+      ) {
+        throw new UnauthorizedException(
+          'Refresh token không hợp lệ hoặc đã hết hạn',
+        );
+      }
+
+      // Các lỗi hệ thống hoặc cơ sở dữ liệu khác sẽ được ném ra ngoài để NestJS trả về 500
+      throw error;
     }
   }
 

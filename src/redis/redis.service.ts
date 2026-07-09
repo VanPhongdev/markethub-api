@@ -53,6 +53,10 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     return this.redisClient.ttl(key);
   }
 
+  async expire(key: string, ttlSeconds: number): Promise<void> {
+    await this.redisClient.expire(key, ttlSeconds);
+  }
+
   onModuleDestroy() {
     this.redisClient.disconnect();
   }
