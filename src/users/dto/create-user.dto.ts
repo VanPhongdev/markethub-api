@@ -1,4 +1,13 @@
-import { IsEmail, IsNotEmpty, IsString, MinLength, IsOptional, IsEnum, IsDateString, IsArray } from 'class-validator';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsString,
+  MinLength,
+  IsOptional,
+  IsEnum,
+  IsDateString,
+  IsArray,
+} from 'class-validator';
 import { Gender, UserStatus } from '@prisma/client';
 
 export class CreateUserDto {
@@ -23,7 +32,10 @@ export class CreateUserDto {
   @IsOptional()
   gender?: Gender;
 
-  @IsDateString({}, { message: 'Ngày sinh không hợp lệ (định dạng YYYY-MM-DD)' })
+  @IsDateString(
+    {},
+    { message: 'Ngày sinh không hợp lệ (định dạng YYYY-MM-DD)' },
+  )
   @IsOptional()
   birthday?: string;
 
@@ -36,4 +48,3 @@ export class CreateUserDto {
   @IsOptional()
   roleNames?: string[];
 }
-

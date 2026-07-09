@@ -3,9 +3,11 @@ import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import { OtpModule } from '../otp/otp.module';
 
 @Module({
   imports: [
+    OtpModule,
     JwtModule.registerAsync({
       global: true,
       inject: [ConfigService],
@@ -22,4 +24,3 @@ import { ConfigService } from '@nestjs/config';
   exports: [AuthService],
 })
 export class AuthModule {}
-

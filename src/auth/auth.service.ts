@@ -9,10 +9,16 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { Gender } from '@prisma/client';
+import { OtpType } from '../otp/enums/otp-type.enum';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import { OtpService } from '../otp/otp.service';
+import { VerifyEmailDto } from './dto/verify-email.dto';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
+import { UserEntity } from 'src/users/entities/user.entity';
 
 @Injectable()
 export class AuthService {
@@ -20,7 +26,8 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
-  ) { }
+    private readonly otpService: OtpService,
+  ) {}
 
   // Mã hóa một chuỗi sử dụng SHA-256 (hàm băm đơn trị để tìm kiếm trong DB qua chỉ mục @unique)
   private hashToken(token: string): string {
@@ -52,6 +59,7 @@ export class AuthService {
         fullName: dto.name,
         gender: dto.gender as Gender,
         birthday: dto.birthday,
+        isEmailVerified: false,
         roles: {
           create: {
             role: {
@@ -69,9 +77,15 @@ export class AuthService {
       },
     });
 
+    // Tạo mã OTP xác thực email mới và lưu vào Redis
+    await this.otpService.sendOtp(dto.email, OtpType.VERIFY_EMAIL);
+
     // 4. Loại bỏ trường passwordHash trước khi trả về
-    const { passwordHash, ...result } = user;
-    return result;
+    return {
+      user: new UserEntity(user),
+      message:
+        'Đăng ký tài khoản thành công. Vui lòng kiểm tra hòm thư để nhận mã xác thực OTP.',
+    };
   }
 
   async login(dto: LoginDto) {
@@ -91,12 +105,21 @@ export class AuthService {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
     }
 
+    if (!user.isEmailVerified) {
+      throw new UnauthorizedException(
+        'Email chưa được xác thực. Vui lòng xác thực trước khi đăng nhập.',
+      );
+    }
+
     if (user.status === 'BLOCKED') {
       throw new UnauthorizedException('Tài khoản đã bị khóa');
     }
 
     // 2. Xác thực mật khẩu
-    const isPasswordValid = await bcrypt.compare(dto.password, user.passwordHash);
+    const isPasswordValid = await bcrypt.compare(
+      dto.password,
+      user.passwordHash,
+    );
     if (!isPasswordValid) {
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
     }
@@ -147,7 +170,11 @@ export class AuthService {
 
       // 3. Phát hiện Tấn công Phát lại (Token Reuse / Replay Attack)
       // Nếu token hợp lệ về mặt chữ ký nhưng không tồn tại trong DB, hoặc đã bị thu hồi/xoay vòng
-      if (!storedToken || storedToken.revokedAt || storedToken.replacedByTokenId) {
+      if (
+        !storedToken ||
+        storedToken.revokedAt ||
+        storedToken.replacedByTokenId
+      ) {
         // Thu hồi toàn bộ token hoạt động của user này để bảo vệ tài khoản khỏi kẻ tấn công
         if (payload.sub) {
           await this.prisma.refreshToken.updateMany({
@@ -155,7 +182,9 @@ export class AuthService {
             data: { revokedAt: new Date() },
           });
         }
-        throw new ForbiddenException('Phát hiện token đã được sử dụng. Vui lòng đăng nhập lại.');
+        throw new ForbiddenException(
+          'Phát hiện token đã được sử dụng. Vui lòng đăng nhập lại.',
+        );
       }
 
       // 4. Kiểm tra hết hạn của bản ghi trong DB
@@ -165,7 +194,11 @@ export class AuthService {
 
       // 5. Tạo cặp token mới
       const roleNames = storedToken.user.roles.map((ur) => ur.role.name);
-      const tokens = await this.generateTokens(storedToken.userId, storedToken.user.email, roleNames);
+      const tokens = await this.generateTokens(
+        storedToken.userId,
+        storedToken.user.email,
+        roleNames,
+      );
 
       // 6. Xoay vòng token: tạo bản ghi token mới và đánh dấu token cũ đã được thay thế
       const expiresAt = new Date();
@@ -193,10 +226,15 @@ export class AuthService {
 
       return tokens;
     } catch (error) {
-      if (error instanceof ForbiddenException || error instanceof UnauthorizedException) {
+      if (
+        error instanceof ForbiddenException ||
+        error instanceof UnauthorizedException
+      ) {
         throw error;
       }
-      throw new UnauthorizedException('Refresh token không hợp lệ hoặc đã hết hạn');
+      throw new UnauthorizedException(
+        'Refresh token không hợp lệ hoặc đã hết hạn',
+      );
     }
   }
 
@@ -226,7 +264,9 @@ export class AuthService {
       }),
       this.jwtService.signAsync(payload, {
         secret: this.configService.get<string>('JWT_REFRESH_SECRET'),
-        expiresIn: this.configService.get<string>('JWT_REFRESH_EXPIRES_IN') as any,
+        expiresIn: this.configService.get<string>(
+          'JWT_REFRESH_EXPIRES_IN',
+        ) as any,
       }),
     ]);
 
@@ -249,5 +289,75 @@ export class AuthService {
       },
     });
   }
-}
 
+  async verifyEmail(dto: VerifyEmailDto) {
+    await this.otpService.verifyOtp(dto.email, dto.otp, OtpType.VERIFY_EMAIL);
+
+    await this.prisma.user.update({
+      where: { email: dto.email },
+      data: { isEmailVerified: true },
+    });
+
+    return {
+      success: true,
+      message: 'Xác thực email thành công. Bạn hiện có thể đăng nhập.',
+    };
+  }
+
+  // Yêu cầu OTP khôi phục mật khẩu
+  async forgotPassword(dto: ForgotPasswordDto) {
+    const user = await this.prisma.user.findFirst({
+      where: { email: dto.email, deletedAt: null },
+    });
+
+    // Để bảo mật (tránh dò tìm email), luôn trả về thông điệp thành công chung
+    if (user) {
+      await this.otpService.sendOtp(dto.email, OtpType.RESET_PASSWORD);
+    }
+
+    return {
+      success: true,
+      message:
+        'Nếu email tồn tại trên hệ thống, mã OTP khôi phục mật khẩu đã được gửi đi.',
+    };
+  }
+
+  // Khôi phục mật khẩu mới bằng OTP
+  async resetPassword(dto: ResetPasswordDto) {
+    if (dto.newPassword !== dto.confirmPassword) {
+      throw new BadRequestException('Xác nhận mật khẩu không khớp');
+    }
+
+    // 1. Xác thực mã OTP qua OtpService
+    await this.otpService.verifyOtp(dto.email, dto.otp, OtpType.RESET_PASSWORD);
+
+    // 2. Tìm người dùng
+    const user = await this.prisma.user.findFirst({
+      where: { email: dto.email, deletedAt: null },
+    });
+
+    if (!user) {
+      throw new BadRequestException('Người dùng không tồn tại hoặc đã bị xóa');
+    }
+
+    // 3. Hash mật khẩu mới và cập nhật database
+    const hashedPassword = await bcrypt.hash(dto.newPassword, 10);
+
+    // 4. Cập nhật mật khẩu và thu hồi Refresh Token trong transaction
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { passwordHash: hashedPassword },
+      });
+
+      await tx.refreshToken.deleteMany({
+        where: { userId: user.id },
+      });
+    });
+
+    return {
+      success: true,
+      message: 'Khôi phục mật khẩu thành công. Vui lòng đăng nhập lại.',
+    };
+  }
+}

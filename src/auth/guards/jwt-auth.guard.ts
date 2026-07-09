@@ -1,4 +1,9 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
@@ -8,14 +13,16 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private jwtService: JwtService,
     private configService: ConfigService,
-  ) { }
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
     const token = this.extractTokenFromHeader(request);
 
     if (!token) {
-      throw new UnauthorizedException('Vui lòng đăng nhập để thực hiện hành động này');
+      throw new UnauthorizedException(
+        'Vui lòng đăng nhập để thực hiện hành động này',
+      );
     }
 
     try {
@@ -26,7 +33,9 @@ export class JwtAuthGuard implements CanActivate {
       // Gán payload (userId, email, roles) vào request['user'] để sử dụng ở các controller khác
       request['user'] = payload;
     } catch {
-      throw new UnauthorizedException('Phiên đăng nhập đã hết hạn hoặc không hợp lệ');
+      throw new UnauthorizedException(
+        'Phiên đăng nhập đã hết hạn hoặc không hợp lệ',
+      );
     }
 
     return true;

@@ -8,10 +8,11 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import * as bcrypt from 'bcryptjs';
 import { UserEntity } from './entities/user.entity';
+import { Prisma } from '@prisma/client';
 
 @Injectable()
 export class UsersService {
-  constructor(private prisma: PrismaService) { }
+  constructor(private prisma: PrismaService) {}
 
   async create(dto: CreateUserDto) {
     // 1. Kiểm tra xem Email đã tồn tại chưa
@@ -136,7 +137,7 @@ export class UsersService {
       }
     }
 
-    const updateData: any = {
+    const updateData: Prisma.UserUpdateInput = {
       email: dto.email,
       fullName: dto.fullName,
       bio: dto.bio,
