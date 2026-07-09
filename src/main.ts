@@ -28,7 +28,7 @@ async function bootstrap() {
   // Kích hoạt ClassSerializerInterceptor toàn cục
   app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
 
-  const port = configService.get<number>('PORT') || 3000;
+  const port = configService.get<number>('PORT') || 3001;
   await app.listen(port);
 }
 bootstrap();
