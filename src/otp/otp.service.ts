@@ -9,7 +9,7 @@ export class OtpService {
   constructor(
     private readonly redisService: RedisService,
     private readonly mailService: MailService,
-  ) { }
+  ) {}
 
   // Helper sinh mã OTP ngẫu nhiên 6 chữ số
   private generateOtp(): string {

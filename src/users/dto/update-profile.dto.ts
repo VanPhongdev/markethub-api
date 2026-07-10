@@ -1,7 +1,6 @@
 import {
   IsEmail,
   IsString,
-  MinLength,
   IsOptional,
   IsEnum,
   IsDateString,
@@ -12,11 +11,6 @@ export class UpdateProfileDto {
   @IsEmail({}, { message: 'Email không hợp lệ' })
   @IsOptional()
   email?: string;
-
-  @IsString()
-  @IsOptional()
-  @MinLength(8, { message: 'Mật khẩu phải dài ít nhất 8 ký tự' })
-  password?: string;
 
   @IsString()
   @IsOptional()

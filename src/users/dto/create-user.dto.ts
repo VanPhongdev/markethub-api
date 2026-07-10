@@ -37,7 +37,7 @@ export class CreateUserDto {
     { message: 'Ngày sinh không hợp lệ (định dạng YYYY-MM-DD)' },
   )
   @IsOptional()
-  birthday?: string;
+  birthday?: string | Date;
 
   @IsEnum(UserStatus, { message: 'Trạng thái không hợp lệ' })
   @IsOptional()

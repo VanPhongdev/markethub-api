@@ -1,4 +1,4 @@
-import { User as PrismaUser } from '@prisma/client';
+import { User as PrismaUser, Gender, UserStatus } from '@prisma/client';
 import { Exclude } from 'class-transformer';
 
 export class UserEntity implements PrismaUser {
@@ -6,9 +6,9 @@ export class UserEntity implements PrismaUser {
   email: string;
   fullName: string;
   bio: string | null;
-  gender: any;
+  gender: Gender | null;
   birthday: Date | null;
-  status: any;
+  status: UserStatus;
   isEmailVerified: boolean;
   createdAt: Date;
   updatedAt: Date;
